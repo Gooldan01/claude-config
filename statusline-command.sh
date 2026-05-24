@@ -9,6 +9,9 @@ model=$(echo "$input" | jq -r '.model.display_name // empty')
 effort=$(echo "$input" | jq -r '.effort.level // empty')
 ctx_pct=$(echo "$input" | jq -r '.context_window.used_percentage // empty')
 five_hour_pct=$(echo "$input" | jq -r '.rate_limits.five_hour.used_percentage // empty')
+five_hour_reset=$(echo "$input" | jq -r '.rate_limits.five_hour.resets_at // empty')
+seven_day_pct=$(echo "$input" | jq -r '.rate_limits.seven_day.used_percentage // empty')
+seven_day_reset=$(echo "$input" | jq -r '.rate_limits.seven_day.resets_at // empty')
 
 # Git branch
 branch=""
@@ -49,6 +52,46 @@ if [ -n "$five_hour_pct" ] && [ "$five_hour_pct" != "null" ]; then
   sess_bar=$(make_bar "$sess_int" 10)
   sess_display=$(LC_ALL=C awk -v p="$five_hour_pct" 'BEGIN{printf "%.0f", p}')
   parts="$parts  5h ${sess_bar} ${sess_display}%"
+fi
+
+# format_remaining <epoch_seconds> — prints "Xd Yh" if > 24h, else "Xh Ym"
+format_remaining() {
+  val=$(printf "%s" "$1" | sed -E 's/\..*$//')
+  case "$val" in
+    ''|*[!0-9]*) return ;;
+  esac
+  now_epoch=$(date +%s)
+  diff=$((val - now_epoch))
+  [ "$diff" -le 0 ] && return
+  if [ "$diff" -ge 86400 ]; then
+    days=$((diff / 86400))
+    hours=$(( (diff % 86400) / 3600 ))
+    printf "%dd%dh" "$days" "$hours"
+  else
+    hours=$((diff / 3600))
+    mins=$(( (diff % 3600) / 60 ))
+    printf "%dh%dm" "$hours" "$mins"
+  fi
+}
+
+# Time remaining until 5-hour session resets (resets_at is epoch seconds)
+if [ -n "$five_hour_reset" ] && [ "$five_hour_reset" != "null" ]; then
+  remaining=$(format_remaining "$five_hour_reset")
+  [ -n "$remaining" ] && parts="$parts  reset $remaining"
+fi
+
+# 7-day rate limit bar
+if [ -n "$seven_day_pct" ] && [ "$seven_day_pct" != "null" ]; then
+  week_int=$(LC_ALL=C awk -v p="$seven_day_pct" 'BEGIN{printf "%d", int(p+0.5)}')
+  week_bar=$(make_bar "$week_int" 10)
+  week_display=$(LC_ALL=C awk -v p="$seven_day_pct" 'BEGIN{printf "%.0f", p}')
+  parts="$parts  7d ${week_bar} ${week_display}%"
+fi
+
+# Time remaining until 7-day session resets
+if [ -n "$seven_day_reset" ] && [ "$seven_day_reset" != "null" ]; then
+  remaining=$(format_remaining "$seven_day_reset")
+  [ -n "$remaining" ] && parts="$parts  reset $remaining"
 fi
 
 printf "%s" "$parts"
